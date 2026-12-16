@@ -1,0 +1,87 @@
+name: Serverless
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Serverless/**"
+      - ".github/workflows/serverless.yml"
+  pull_request:
+    paths:
+      - "Serverless/**"
+      - ".github/workflows/serverless.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: serverless-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  test-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test
+        working-directory: Serverless/lambda
+        run: |
+          npm ci
+          npm test
+      - name: Package with production dependencies
+        working-directory: Serverless/lambda
+        run: |
+          npm ci --omit=dev
+          rm -rf test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lambda-package
+          path: Serverless/lambda
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Terraform fmt and validate
+        working-directory: Serverless/terraform
+        run: |
+          terraform fmt -check
+          terraform init -backend=false -input=false
+          terraform validate
+
+  apply:
+    needs: test-package
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lambda-package
+          path: ${{ runner.temp }}/lambda
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Apply
+        working-directory: Serverless/terraform
+        env:
+          TF_VAR_package_dir: ${{ runner.temp }}/lambda
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -no-color -auto-approve

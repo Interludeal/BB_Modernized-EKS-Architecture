@@ -10,23 +10,14 @@ variable "project_name" {
   default     = "bb-sqs-postgres-consumer"
 }
 
-# TODO(account-link): wire to the IaC stack's `public_subnet_ids` output once it's applied.
-# The IaC VPC has no NAT gateway and uses public subnets + security groups only, so this
-# is public subnet IDs, not private ones.
-variable "vpc_subnet_ids" {
-  description = "Public subnet IDs the Lambda ENIs attach to (must route to the PostgreSQL EC2 instance)"
-  type        = list(string)
-  default     = []
+variable "postgres_secret_name" {
+  description = "Secrets Manager secret (username, password, host) created by IaC"
+  type        = string
+  default     = "bb/app/postgres"
 }
 
-variable "vpc_security_group_ids" {
-  description = "Security group IDs allowing egress to the PostgreSQL EC2 instance on 5432"
-  type        = list(string)
-  default     = []
-}
-
-variable "postgres_secret_arn" {
-  description = "Secrets Manager ARN holding PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD for the consumer"
+variable "package_dir" {
+  description = "Directory to zip (src/ + production node_modules). Empty = Serverless/lambda."
   type        = string
   default     = ""
 }

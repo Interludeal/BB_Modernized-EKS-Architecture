@@ -1,17 +1,58 @@
-# Stub only: resources are defined but not applied. No AWS account is connected yet.
-# TODO(account-link): add a DLQ (redrive_policy) before this handles production traffic.
+data "terraform_remote_state" "infra" {
+  backend = "s3"
+  config = {
+    bucket = "bb-tfstate-027457927660"
+    key    = "iac/terraform.tfstate"
+    region = "ap-southeast-2"
+  }
+}
+
+# The Lambda has no route to Secrets Manager (VPC without NAT), so the DB credentials are read
+# at deploy time and passed as environment variables.
+data "aws_secretsmanager_secret_version" "postgres" {
+  secret_id = var.postgres_secret_name
+}
+
+locals {
+  infra = data.terraform_remote_state.infra.outputs
+  db    = jsondecode(data.aws_secretsmanager_secret_version.postgres.secret_string)
+}
+
+resource "aws_sqs_queue" "dlq" {
+  name                      = "${var.project_name}-dlq"
+  message_retention_seconds = 1209600
+}
 
 resource "aws_sqs_queue" "this" {
   name                       = "${var.project_name}-queue"
-  visibility_timeout_seconds = 60
+  visibility_timeout_seconds = 180 # 6x the function timeout
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.dlq.arn
+    maxReceiveCount     = 3
+  })
 }
 
-# TODO(account-link): replace this placeholder zip with a real build step (e.g. esbuild/sam build)
-# that bundles node_modules; `archive_file` here only packages the handler source for the stub.
+# Built by the workflow: src/ plus production node_modules.
 data "archive_file" "lambda_zip" {
   type        = "zip"
-  source_dir  = "${path.module}/../lambda/src"
+  source_dir  = var.package_dir != "" ? var.package_dir : "${path.module}/../lambda"
+  excludes    = ["test", ".gitignore"]
   output_path = "${path.module}/build/lambda.zip"
+}
+
+resource "aws_security_group" "lambda" {
+  name        = "${var.project_name}-sg"
+  description = "Consumer Lambda: outbound to PostgreSQL only"
+  vpc_id      = local.infra.vpc_id
+}
+
+resource "aws_vpc_security_group_egress_rule" "postgres" {
+  security_group_id            = aws_security_group.lambda.id
+  referenced_security_group_id = local.infra.postgres_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
 }
 
 resource "aws_iam_role" "lambda_exec" {
@@ -27,17 +68,11 @@ resource "aws_iam_role" "lambda_exec" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "basic_execution" {
-  role       = aws_iam_role.lambda_exec.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
-}
-
+# Includes the CloudWatch Logs permissions.
 resource "aws_iam_role_policy_attachment" "vpc_access" {
   role       = aws_iam_role.lambda_exec.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
-
-data "aws_caller_identity" "current" {}
 
 resource "aws_iam_role_policy" "consumer" {
   name = "${var.project_name}-consumer-policy"
@@ -45,52 +80,49 @@ resource "aws_iam_role_policy" "consumer" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "sqs:ReceiveMessage",
-          "sqs:DeleteMessage",
-          "sqs:GetQueueAttributes",
-        ]
-        Resource = aws_sqs_queue.this.arn
-      },
-      {
-        Effect = "Allow"
-        Action = "secretsmanager:GetSecretValue"
-        # TODO(account-link): set var.postgres_secret_arn to the real secret once it exists;
-        # until then this stays scoped to this project's naming prefix, never account-wide.
-        Resource = var.postgres_secret_arn != "" ? var.postgres_secret_arn : "arn:aws:secretsmanager:${var.aws_region}:${data.aws_caller_identity.current.account_id}:secret:${var.project_name}/*"
-      },
-    ]
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "sqs:ReceiveMessage",
+        "sqs:DeleteMessage",
+        "sqs:GetQueueAttributes",
+      ]
+      Resource = aws_sqs_queue.this.arn
+    }]
   })
+}
+
+# Managed here so that destroy removes it too.
+resource "aws_cloudwatch_log_group" "consumer" {
+  name              = "/aws/lambda/${var.project_name}-fn"
+  retention_in_days = 7
 }
 
 resource "aws_lambda_function" "consumer" {
   function_name    = "${var.project_name}-fn"
   role             = aws_iam_role.lambda_exec.arn
-  handler          = "handler.handler"
+  handler          = "src/handler.handler"
   runtime          = "nodejs22.x"
   filename         = data.archive_file.lambda_zip.output_path
   source_code_hash = data.archive_file.lambda_zip.output_base64sha256
   timeout          = 30
 
   vpc_config {
-    subnet_ids         = var.vpc_subnet_ids
-    security_group_ids = var.vpc_security_group_ids
+    subnet_ids         = local.infra.public_subnet_ids
+    security_group_ids = [aws_security_group.lambda.id]
   }
 
   environment {
     variables = {
-      # TODO(account-link): populate from var.postgres_secret_arn (Secrets Manager) once the
-      # EC2 PostgreSQL instance exists; do not hardcode host/user/password here.
-      PGHOST     = ""
+      PGHOST     = local.db.host
       PGPORT     = "5432"
-      PGDATABASE = ""
-      PGUSER     = ""
-      PGPASSWORD = ""
+      PGDATABASE = "petclinic"
+      PGUSER     = local.db.username
+      PGPASSWORD = local.db.password
     }
   }
+
+  depends_on = [aws_cloudwatch_log_group.consumer, aws_iam_role_policy_attachment.vpc_access]
 }
 
 resource "aws_lambda_event_source_mapping" "sqs_trigger" {
@@ -99,4 +131,11 @@ resource "aws_lambda_event_source_mapping" "sqs_trigger" {
   batch_size       = 10
 
   function_response_types = ["ReportBatchItemFailures"]
+
+  # Keep the number of DB connections small (Postgres runs on a t3.micro).
+  scaling_config {
+    maximum_concurrency = 2
+  }
+
+  depends_on = [aws_iam_role_policy.consumer]
 }

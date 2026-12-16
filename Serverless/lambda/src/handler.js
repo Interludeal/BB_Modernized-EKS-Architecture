@@ -4,7 +4,7 @@ const { Pool } = require("pg");
 
 // Lazily created so unit tests can import this module without a live DB connection.
 let pool;
-function getPool() {
+function query(sql, params) {
   if (!pool) {
     pool = new Pool({
       host: process.env.PGHOST,
@@ -13,38 +13,50 @@ function getPool() {
       user: process.env.PGUSER,
       password: process.env.PGPASSWORD,
       max: 1,
+      connectionTimeoutMillis: 5000,
     });
+    // An idle connection dropped while the runtime was frozen must not crash the process.
+    pool.on("error", (err) => console.error("Idle DB connection error", err.message));
   }
-  return pool;
+  return pool.query(sql, params);
 }
 
-// Pure parsing step, kept separate from the DB call so it can be unit tested without a DB.
+// Validates the message {petId, visitDate, description}; throws on anything else.
 function parseRecord(record) {
-  return JSON.parse(record.body);
+  const { petId, visitDate, description } = JSON.parse(record.body);
+  if (!Number.isInteger(petId) || petId < 1 || petId > 2147483647) {
+    throw new Error("petId must be a positive integer");
+  }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(visitDate) ? new Date(`${visitDate}T00:00:00Z`) : null;
+  if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== visitDate) {
+    throw new Error("visitDate must be a real date in YYYY-MM-DD form");
+  }
+  if (typeof description !== "string" || !description.trim() || description.length > 255) {
+    throw new Error("description must be 1-255 characters");
+  }
+  return { petId, visitDate, description };
 }
 
-async function handler(event) {
-  const client = await getPool().connect();
-  const batchItemFailures = [];
-
-  try {
+// shortcut: SQS delivers at least once, so a redelivered message inserts a second row;
+// add a message-id column with a unique index if that matters.
+function createHandler(runQuery) {
+  return async (event) => {
+    const batchItemFailures = [];
     for (const record of event.Records) {
       try {
-        const message = parseRecord(record);
-
-        // TODO(account-link): implement the real write once the target table/schema is agreed.
-        // Example: await client.query("INSERT INTO <table> (...) VALUES (...)", [message....]);
-        void message;
+        const { petId, visitDate, description } = parseRecord(record);
+        await runQuery("INSERT INTO visits (pet_id, visit_date, description) VALUES ($1, $2, $3)", [
+          petId,
+          visitDate,
+          description,
+        ]);
       } catch (err) {
-        console.error("Failed to process SQS record", record.messageId, err);
+        console.error("Failed to process SQS record", record.messageId, err.message);
         batchItemFailures.push({ itemIdentifier: record.messageId });
       }
     }
-  } finally {
-    client.release();
-  }
-
-  return { batchItemFailures };
+    return { batchItemFailures };
+  };
 }
 
-module.exports = { handler, parseRecord };
+module.exports = { handler: createHandler(query), createHandler, parseRecord };
