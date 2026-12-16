@@ -1,14 +1,14 @@
-# No domain is provisioned yet. TODO(account-link): set `spec.rules[0].host` once a domain/ALB
-# is available, or keep it host-less to match on any Host header via the default ALB DNS name.
+# No domain: matched on any Host, reached over HTTP at the ALB DNS name.
+# The "alb" IngressClass and its WAF ACL (IngressClassParams) are installed by IaC/platform.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: petclinic
   annotations:
-    kubernetes.io/ingress.class: alb
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
 spec:
+  ingressClassName: alb
   rules:
     - http:
         paths:

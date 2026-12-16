@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# No `namespace:` here: it would also be stamped on the cluster-scoped ClusterSecretStore.
+# Argo CD's destination namespace (app) applies to the rest.
+resources:
+  - cluster-secret-store.yaml
+  - backend-configmap.yaml
+  - backend-externalsecret.yaml
+  - backend-deployment.yaml
+  - frontend-deployment.yaml
+  - ingress.yaml
+# Tags are rewritten by App CI (kustomize edit set image).
+images:
+  - name: bb-backend
+    newName: 027457927660.dkr.ecr.ap-southeast-2.amazonaws.com/bb-backend
+    newTag: initial
+  - name: bb-frontend
+    newName: 027457927660.dkr.ecr.ap-southeast-2.amazonaws.com/bb-frontend
+    newTag: initial

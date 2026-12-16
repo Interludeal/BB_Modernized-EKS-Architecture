@@ -16,10 +16,15 @@ spec:
     spec:
       containers:
         - name: petclinic-frontend
-          # TODO(account-link): replace with the pushed ECR image URI + commit SHA tag.
-          image: "<ECR_REGISTRY>/bb-frontend:latest"
+          image: bb-frontend
           ports:
             - containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
           readinessProbe:
             httpGet:
               path: /

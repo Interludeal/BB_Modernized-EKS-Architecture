@@ -5,6 +5,7 @@ metadata:
   labels:
     app: petclinic-backend
 data:
-  SPRING_PROFILES_ACTIVE: postgres
-  # TODO(account-link): replace with the real EC2/RDS PostgreSQL endpoint once IaC publishes it.
-  POSTGRES_URL: jdbc:postgresql://<postgres-host>:5432/petclinic
+  SPRING_PROFILES_ACTIVE: postgres,spring-data-jpa
+  # The postgres profile turns docker-compose support on; the DB here is external.
+  SPRING_DOCKER_COMPOSE_ENABLED: "false"
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60

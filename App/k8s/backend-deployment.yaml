@@ -5,7 +5,9 @@ metadata:
   labels:
     app: petclinic-backend
 spec:
-  replicas: 2
+  # shortcut: 1 replica so two pods never seed the empty DB at once (data.sql isn't concurrency-safe)
+  # and t3.small memory is tight; raise it once the schema is managed by migrations.
+  replicas: 1
   selector:
     matchLabels:
       app: petclinic-backend
@@ -16,8 +18,7 @@ spec:
     spec:
       containers:
         - name: petclinic-backend
-          # TODO(account-link): replace with the pushed ECR image URI + commit SHA tag.
-          image: "<ECR_REGISTRY>/bb-backend:latest"
+          image: bb-backend
           ports:
             - containerPort: 9966
           envFrom:
@@ -25,16 +26,27 @@ spec:
                 name: petclinic-backend-config
             - secretRef:
                 name: petclinic-backend-db-credentials
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 768Mi
+          # JVM startup on a small node can take minutes; liveness must not kill it meanwhile.
+          startupProbe:
+            httpGet:
+              path: /petclinic/actuator/health
+              port: 9966
+            periodSeconds: 10
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /petclinic/actuator/health
               port: 9966
-            initialDelaySeconds: 20
           livenessProbe:
             httpGet:
               path: /petclinic/actuator/health
               port: 9966
-            initialDelaySeconds: 30
 ---
 apiVersion: v1
 kind: Service
@@ -42,6 +54,9 @@ metadata:
   name: petclinic-backend
   labels:
     app: petclinic-backend
+  annotations:
+    # The ALB default "/" is a 404 on the backend.
+    alb.ingress.kubernetes.io/healthcheck-path: /petclinic/actuator/health
 spec:
   selector:
     app: petclinic-backend

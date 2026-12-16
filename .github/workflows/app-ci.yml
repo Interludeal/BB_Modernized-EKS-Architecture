@@ -12,6 +12,14 @@ on:
       - ".github/workflows/app-ci.yml"
   workflow_dispatch:
 
+# Serialise runs so two of them never race on the image tag commit.
+concurrency:
+  group: app-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 env:
   AWS_REGION: ap-southeast-2
   ECR_REPOSITORY_BACKEND: bb-backend
@@ -87,30 +95,30 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
 
+  # PRs only verify the docker build; pushing per PR would let the ECR keep-10 lifecycle rule
+  # expire images the cluster still runs.
   image-build-push:
     needs: [build-backend, build-frontend, sast, sca]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
+    env:
+      # Unique per attempt: ECR tags are immutable, so a re-run of the same commit must not collide.
+      TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      tag: ${{ env.TAG }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Build backend image
-        working-directory: App/backend
-        run: docker build -t "$ECR_REPOSITORY_BACKEND:${{ github.sha }}" .
+        run: docker build -t "$ECR_REPOSITORY_BACKEND:$TAG" App/backend
 
       - name: Build frontend image
-        working-directory: App/frontend
-        run: docker build -t "$ECR_REPOSITORY_FRONTEND:${{ github.sha }}" .
+        run: docker build -t "$ECR_REPOSITORY_FRONTEND:$TAG" App/frontend
 
-      # PRs only verify the docker build; pushing per PR would let the ECR keep-10 lifecycle rule
-      # expire images the cluster still runs. Push happens on main pushes (and manual runs) only.
-      # TODO(account-link): set the repo variable AWS_ECR_ROLE_ARN (OIDC role, no long-lived
-      # keys) once the AWS account is linked. These steps are real but self-gate on that
-      # variable being empty, so they stay inert until then and need no further code change.
       - name: Configure AWS credentials
-        if: vars.AWS_ECR_ROLE_ARN != '' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
@@ -118,13 +126,100 @@ jobs:
 
       - name: Login to ECR
         id: ecr-login
-        if: vars.AWS_ECR_ROLE_ARN != '' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Push images
-        if: vars.AWS_ECR_ROLE_ARN != '' && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
         run: |
-          docker tag "$ECR_REPOSITORY_BACKEND:${{ github.sha }}" "${{ steps.ecr-login.outputs.registry }}/$ECR_REPOSITORY_BACKEND:${{ github.sha }}"
-          docker tag "$ECR_REPOSITORY_FRONTEND:${{ github.sha }}" "${{ steps.ecr-login.outputs.registry }}/$ECR_REPOSITORY_FRONTEND:${{ github.sha }}"
-          docker push "${{ steps.ecr-login.outputs.registry }}/$ECR_REPOSITORY_BACKEND:${{ github.sha }}"
-          docker push "${{ steps.ecr-login.outputs.registry }}/$ECR_REPOSITORY_FRONTEND:${{ github.sha }}"
+          for repo in "$ECR_REPOSITORY_BACKEND" "$ECR_REPOSITORY_FRONTEND"; do
+            docker tag "$repo:$TAG" "$REGISTRY/$repo:$TAG"
+            docker push "$REGISTRY/$repo:$TAG"
+          done
+
+  # GitOps: record the new tag in App/k8s; Argo CD picks it up from main.
+  update-manifest:
+    needs: image-build-push
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Commit image tags
+        env:
+          TAG: ${{ needs.image-build-push.outputs.tag }}
+          # The job output is masked (it embeds the account id), so build the registry name here.
+          REGISTRY: 027457927660.dkr.ecr.ap-southeast-2.amazonaws.com
+          GIT_AUTHOR_NAME: Interludeal
+          GIT_AUTHOR_EMAIL: 102371470+Interludeal@users.noreply.github.com
+          GIT_COMMITTER_NAME: Interludeal
+          GIT_COMMITTER_EMAIL: 102371470+Interludeal@users.noreply.github.com
+        run: |
+          cd App/k8s
+          kustomize edit set image \
+            "bb-backend=$REGISTRY/$ECR_REPOSITORY_BACKEND:$TAG" \
+            "bb-frontend=$REGISTRY/$ECR_REPOSITORY_FRONTEND:$TAG"
+          git commit -am "Deploy app images $TAG"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
+
+  deploy-check:
+    needs: [image-build-push, update-manifest]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      url: ${{ steps.alb.outputs.url }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }} # read-only in the cluster, namespace app
+          aws-region: ${{ env.AWS_REGION }}
+      - run: aws eks update-kubeconfig --name bb-eks
+      - name: Wait for Argo CD to roll out the new tag
+        env:
+          TAG: ${{ needs.image-build-push.outputs.tag }}
+        run: |
+          for name in petclinic-backend petclinic-frontend; do
+            for i in $(seq 1 60); do
+              image=$(kubectl -n app get deployment "$name" -o jsonpath='{.spec.template.spec.containers[0].image}' || true)
+              [[ "$image" == *":$TAG" ]] && break
+              echo "waiting for Argo CD to sync $name (now: ${image##*:})"
+              sleep 10
+            done
+            [[ "$image" == *":$TAG" ]] || { echo "::error::Argo CD did not deploy $TAG to $name"; exit 1; }
+            kubectl -n app rollout status deployment "$name" --timeout=10m
+          done
+      - name: Wait for the ALB to serve the app
+        id: alb
+        run: |
+          for i in $(seq 1 60); do
+            host=$(kubectl -n app get ingress petclinic -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' || true)
+            if [ -n "$host" ] && curl -fsS -o /dev/null "http://$host/" && curl -fsS -o /dev/null "http://$host/petclinic/api/owners"; then
+              echo "url=http://$host/" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::ALB did not become ready"; exit 1
+
+  dast:
+    needs: deploy-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Report only (uploaded as the zap_scan artifact): no issues, no failing on findings.
+      - uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ needs.deploy-check.outputs.url }}
+          allow_issue_writing: false
+          fail_action: false
