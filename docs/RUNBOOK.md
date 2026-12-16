@@ -61,6 +61,7 @@ terraform plan -out=tfplan      # 기대값: 5 to add
 terraform apply tfplan
 ```
 
+- **destroy 전에 복사해 둔 오래된 `terraform.tfstate`가 `IaC/bootstrap/`에 있어도 지우거나 옮기지 않아도 됩니다.** 2026-12-16에 실제로 확인한 결과입니다. 데스크톱 체크아웃에 남아 있던 serial 6 파일에는 리소스 5개가 기록되어 있었고, 이미 destroy된 계정을 대상으로 `terraform plan`을 돌렸습니다. refresh 단계에서 `Objects have changed outside of Terraform` / `aws_s3_bucket.tfstate has been deleted`가 표시되며 없어진 리소스가 state에서 빠졌고, 결과는 **`Plan: 5 to add, 0 to change, 0 to destroy`**로 에러 없이 정상적인 재생성 계획이었습니다. `prevent_destroy`도 생성에는 영향을 주지 않습니다. 이 메시지들은 예상된 것이니 그대로 `terraform apply tfplan` 하면 됩니다. apply가 끝나면 이 파일이 새 상태로 덮어써지므로, 그 이후의 파일을 백업하세요. 혹시 plan 결과가 `5 to add`가 아니거나 에러가 나면 apply하지 말고, 기존 파일을 다른 이름(예: `terraform.tfstate.old`)으로 옮긴 뒤 다시 plan하세요. 리소스가 실제로 없으니 빈 state로 시작해도 결과는 같습니다.
 - 이 스택만 **로컬 state**(`IaC/bootstrap/terraform.tfstate`, gitignore됨)를 씁니다. 나중에 bootstrap을 destroy하려면 이 파일이 필요하니 안전한 곳에 백업해 두세요. 파일을 잃어버렸다면 destroy 전에 `terraform import aws_s3_bucket.tfstate bb-tfstate-027457927660`, `terraform import aws_dynamodb_table.locks bb-terraform-locks` 등으로 다시 가져와야 합니다.
 - 버킷을 지운 직후에는 **같은 이름으로 바로 재생성이 안 될 수 있습니다**(S3 이름 해제의 전파 지연). `BucketAlreadyExists` 또는 `OperationAborted`가 나면 잠시(보통 수십 분, 길면 몇 시간) 기다렸다가 다시 apply하세요. 버킷 이름은 `IaC/versions.tf`, `Serverless/terraform/versions.tf`의 backend 블록에도 하드코딩되어 있으니 이름을 바꾸지 마세요.
 
