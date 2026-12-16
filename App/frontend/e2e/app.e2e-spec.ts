@@ -250,7 +250,7 @@ test.beforeEach(async ({ page }) => {
 
 test('displays the Petclinic welcome page', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Welcome to Petclinic' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to BB Petclinic' })).toBeVisible();
 });
 
 test('displays backend data on list pages', async ({ page }) => {
@@ -562,7 +562,7 @@ for (const viewport of [
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
     const pages = [
-      { path: '/', heading: 'Welcome to Petclinic' },
+      { path: '/', heading: 'Welcome to BB Petclinic' },
       { path: '/petclinic/owners', heading: 'Owners' },
       { path: '/petclinic/owners/1', heading: 'Owner Information' },
       { path: '/petclinic/owners/add', heading: 'New Owner' }
