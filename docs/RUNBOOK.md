@@ -36,6 +36,8 @@ terraform -chdir=IaC/bootstrap init
 terraform -chdir=IaC/bootstrap apply
 ```
 
+apply 후 `IaC/bootstrap/terraform.tfstate`(gitignore됨)를 안전한 곳에 백업하세요. 잃어버리면 destroy 전에 `terraform import`로 버킷, 락 테이블, OIDC provider, 두 CI 역할과 그 정책을 다시 가져와야 합니다.
+
 `11 to add`가 기대값입니다. 오래된 로컬 `terraform.tfstate`가 남아 있어도 refresh에서 빠지고 전부 생성으로 나옵니다. 버킷을 지운 직후라 `BucketAlreadyExists` / `OperationAborted`가 나면 기다렸다가 다시 apply하세요.
 
 ### 2-2. infra + platform
