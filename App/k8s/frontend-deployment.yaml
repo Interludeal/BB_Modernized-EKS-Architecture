@@ -17,7 +17,7 @@ spec:
       containers:
         - name: petclinic-frontend
           # TODO(account-link): replace with the pushed ECR image URI + commit SHA tag.
-          image: "<ECR_REGISTRY>/bb-app-frontend:latest"
+          image: "<ECR_REGISTRY>/bb-frontend:latest"
           ports:
             - containerPort: 8080
           readinessProbe:

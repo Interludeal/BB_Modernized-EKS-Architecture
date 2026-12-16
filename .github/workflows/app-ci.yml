@@ -13,8 +13,8 @@ on:
 
 env:
   AWS_REGION: ap-northeast-2
-  ECR_REPOSITORY_BACKEND: bb-app-backend
-  ECR_REPOSITORY_FRONTEND: bb-app-frontend
+  ECR_REPOSITORY_BACKEND: bb-backend
+  ECR_REPOSITORY_FRONTEND: bb-frontend
 
 jobs:
   build-backend:

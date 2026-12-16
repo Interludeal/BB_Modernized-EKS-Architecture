@@ -37,6 +37,8 @@ resource "aws_iam_role_policy_attachment" "vpc_access" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+data "aws_caller_identity" "current" {}
+
 resource "aws_iam_role_policy" "consumer" {
   name = "${var.project_name}-consumer-policy"
   role = aws_iam_role.lambda_exec.id
@@ -54,9 +56,11 @@ resource "aws_iam_role_policy" "consumer" {
         Resource = aws_sqs_queue.this.arn
       },
       {
-        Effect   = "Allow"
-        Action   = "secretsmanager:GetSecretValue"
-        Resource = var.postgres_secret_arn != "" ? var.postgres_secret_arn : "*"
+        Effect = "Allow"
+        Action = "secretsmanager:GetSecretValue"
+        # TODO(account-link): set var.postgres_secret_arn to the real secret once it exists;
+        # until then this stays scoped to this project's naming prefix, never account-wide.
+        Resource = var.postgres_secret_arn != "" ? var.postgres_secret_arn : "arn:aws:secretsmanager:${var.aws_region}:${data.aws_caller_identity.current.account_id}:secret:${var.project_name}/*"
       },
     ]
   })

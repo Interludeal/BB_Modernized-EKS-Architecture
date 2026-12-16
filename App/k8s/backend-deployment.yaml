@@ -17,7 +17,7 @@ spec:
       containers:
         - name: petclinic-backend
           # TODO(account-link): replace with the pushed ECR image URI + commit SHA tag.
-          image: "<ECR_REGISTRY>/bb-app-backend:latest"
+          image: "<ECR_REGISTRY>/bb-backend:latest"
           ports:
             - containerPort: 9966
           envFrom:

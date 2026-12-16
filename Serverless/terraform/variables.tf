@@ -10,10 +10,11 @@ variable "project_name" {
   default     = "bb-sqs-postgres-consumer"
 }
 
-# TODO(account-link): wire to the IaC worker's VPC outputs once the EKS/VPC stack is applied.
-# Needed so the Lambda ENI can reach the EC2 PostgreSQL instance over the private subnet.
+# TODO(account-link): wire to the IaC stack's `public_subnet_ids` output once it's applied.
+# The IaC VPC has no NAT gateway and uses public subnets + security groups only, so this
+# is public subnet IDs, not private ones.
 variable "vpc_subnet_ids" {
-  description = "Private subnet IDs the Lambda ENIs attach to (must route to the PostgreSQL EC2 instance)"
+  description = "Public subnet IDs the Lambda ENIs attach to (must route to the PostgreSQL EC2 instance)"
   type        = list(string)
   default     = []
 }
