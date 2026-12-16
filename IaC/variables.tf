@@ -121,5 +121,5 @@ variable "github_repository" {
   # Verify with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
   description = "Repo allowed to assume the GitHub Actions ECR push role via OIDC, as OWNER@OWNER_ID/REPO@REPO_ID"
   type        = string
-  default     = "Interludeal@102371470/BB_Modernized-EKS-Architecture@1497506040"
+  default     = "Interludeal@102371470/BB_Modernized-EKS-Architecture@1498949337"
 }
