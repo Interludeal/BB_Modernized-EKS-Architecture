@@ -8,6 +8,8 @@ $env:AWS_PROFILE="BB"; $env:AWS_REGION="ap-southeast-2"
 
 조직 SCP로 `ap-southeast-2` 외 리전은 막혀 있습니다.
 
+2026-12-17 기준 **bootstrap만 남기고 모두 destroy된 상태**입니다(4장을 이 날 실행해 확인). 다시 올릴 때는 2-2부터 시작합니다.
+
 ## 1. 구성
 
 | 스택 | 디렉터리 | apply 방법 | state |
@@ -46,7 +48,7 @@ apply 후 `IaC/bootstrap/terraform.tfstate`(gitignore됨)를 안전한 곳에 �
 gh workflow run iac.yml --ref main
 ```
 
-Actions 화면에서 plan(infra 46개 생성)을 확인하고 **Review deployments → production**을 승인합니다. 40분 안팎까지 걸릴 수 있습니다. platform plan(4개)은 클러스터가 있어야 해서 apply 로그에 나옵니다.
+Actions 화면에서 plan(infra 46개 생성)을 확인하고 **Review deployments → production**을 승인합니다. 승인 뒤 apply는 15분 정도 걸립니다. platform plan(4개)은 클러스터가 있어야 해서 apply 로그에 나옵니다.
 
 ### 2-3. app
 
@@ -119,9 +121,23 @@ curl.exe -s "http://$alb/petclinic/api/visits"
 
 순서를 지켜야 합니다. **Argo CD Application과 Ingress 삭제 → ALB 삭제 확인 → serverless → platform → infra** (필요하면 마지막에 bootstrap). ALB는 terraform state에 없어서 남으면 VPC 삭제가 막히고 계속 과금됩니다.
 
+### 4-0. 준비와 개수 확인
+
+대기 중인 Actions 실행(특히 승인 대기)이 있으면 취소하세요. 승인되면 다시 만들어집니다.
+
+```powershell
+gh run list --limit 10
+```
+
+지우기 전에 세 스택의 개수를 확인합니다. 기대값은 serverless **10**, platform **4**, infra **46**이고, 다르면 멈추고 원인을 확인하세요.
+
+```powershell
+foreach ($d in "Serverless/terraform","IaC/platform","IaC") { terraform "-chdir=$d" init -input=false | Out-Null; "$d  $(terraform "-chdir=$d" plan -destroy -input=false -no-color | Select-String '^Plan:')" }
+```
+
 ### 4-1. Application과 Ingress
 
-Application을 먼저 지웁니다. Ingress만 지우면 Argo CD가 다시 만듭니다. Application에 finalizer가 있어 Ingress까지 함께 지워집니다.
+Application을 먼저 지웁니다. Ingress만 지우면 Argo CD가 다시 만듭니다. Application에 finalizer가 있어 Ingress까지 함께 지워집니다(실측: 명령 16초, ALB·타깃 그룹·보안 그룹까지 30초 이내). 먼저 `aws eks update-kubeconfig --name bb-eks`가 되어 있어야 합니다.
 
 ```powershell
 kubectl -n argocd delete application petclinic
@@ -133,9 +149,9 @@ kubectl get ingress -A
 
 남은 Ingress가 있으면 `kubectl delete ingress --all -A`.
 
-### 4-2. ALB 삭제 확인
+### 4-2. ALB·타깃 그룹·보안 그룹 삭제 확인
 
-아래 두 결과가 모두 빌 때까지 기다립니다.
+아래 세 결과가 **모두** 빌 때까지 platform을 destroy하지 마세요. 보안 그룹(`k8s-app-petclini-*`, `k8s-traffic-bbeks-*`)은 LB Controller가 만든 것이라 terraform state에 없고, 컨트롤러를 먼저 지우면 아무도 치우지 않아 VPC 삭제가 막힙니다.
 
 ```powershell
 aws elbv2 describe-load-balancers --query "LoadBalancers[].LoadBalancerName" --output text
@@ -145,17 +161,27 @@ aws elbv2 describe-load-balancers --query "LoadBalancers[].LoadBalancerName" --o
 aws elbv2 describe-target-groups --query "TargetGroups[].TargetGroupName" --output text
 ```
 
+```powershell
+aws ec2 describe-security-groups --filters Name=tag-key,Values=elbv2.k8s.aws/cluster --query "SecurityGroups[].[GroupId,GroupName]" --output text
+```
+
+10분이 지나도 남아 있으면 `kubectl -n kube-system logs deploy/aws-load-balancer-controller`를 확인하세요.
+
 ### 4-3. serverless → platform → infra
 
 ```powershell
 terraform -chdir=Serverless/terraform init; terraform -chdir=Serverless/terraform destroy
 ```
 
-VPC Lambda의 ENI가 빠지느라 보안 그룹 삭제가 20분 가까이 걸릴 수 있습니다.
+serverless는 VPC Lambda의 ENI가 빠지느라 보안 그룹 삭제에 시간이 걸립니다(실측 5분, 더 길어질 수 있음).
+
+실측 시간은 serverless 5분, platform 2분, infra 11분(노드 그룹 8분, IGW 6분)입니다. **중간에 끊지 마세요.** 끊기면 state 락이 남습니다(`terraform force-unlock <LOCK_ID>`).
 
 ```powershell
 terraform -chdir=IaC/platform init; terraform -chdir=IaC/platform destroy
 ```
+
+`These resources were kept due to the resource policy`(Argo CD CRD 3개) 경고는 정상입니다. 클러스터를 지우면 같이 없어집니다.
 
 ```powershell
 terraform -chdir=IaC init; terraform -chdir=IaC destroy
@@ -192,6 +218,8 @@ git checkout -- IaC/bootstrap/main.tf
 
 ### 4-5. 잔여 확인 (모두 비어야 함)
 
+`aws sqs list-queues --output text`는 큐가 없으면 `None`을 출력할 수 있는데, 정상입니다.
+
 ```powershell
 aws eks list-clusters --query clusters --output text
 aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running,stopping,stopped --query "Reservations[].Instances[].InstanceId" --output text
@@ -205,7 +233,20 @@ aws ecr describe-repositories --query "repositories[].repositoryName" --output t
 aws lambda list-functions --query "Functions[].FunctionName" --output text
 aws sqs list-queues --output text
 aws logs describe-log-groups --query "logGroups[].logGroupName" --output text
+aws elbv2 describe-target-groups --query "TargetGroups[].TargetGroupName" --output text
+aws ec2 describe-security-groups --filters Name=tag-key,Values=elbv2.k8s.aws/cluster --query "SecurityGroups[].GroupId" --output text
+aws ec2 describe-addresses --query "Addresses[].PublicIp" --output text
+aws ec2 describe-snapshots --owner-ids self --query "Snapshots[].SnapshotId" --output text
+aws ec2 describe-nat-gateways --filter Name=state,Values=pending,available --query "NatGateways[].NatGatewayId" --output text
 ```
+
+KMS 키는 `PendingDeletion`이면 정상입니다(과금 없음). `Enabled`인 고객 관리형 키가 남아 있으면 월 $1가 나갑니다.
+
+```powershell
+foreach ($k in (aws kms list-keys --query "Keys[].KeyId" --output text) -split "\s+") { aws kms describe-key --key-id $k --query "KeyMetadata.[KeyId,KeyManager,KeyState]" --output text | Select-String CUSTOMER }
+```
+
+bootstrap을 남기면 아래는 **남아 있는 것이 정상**입니다: S3 버킷 `bb-tfstate-027457927660`, DynamoDB `bb-terraform-locks`, GitHub OIDC provider, 역할 `bb-github-tf-plan` / `bb-github-tf-apply`. 비용은 사실상 0입니다.
 
 ## 5. 비용 (켜둔 상태, 대략)
 
