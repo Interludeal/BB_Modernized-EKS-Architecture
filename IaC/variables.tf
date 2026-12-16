@@ -29,20 +29,24 @@ variable "cluster_name" {
 }
 
 variable "cluster_version" {
-  # 1.33 is a placeholder, not a confirmed-good value: EKS standard-support
-  # windows are ~14 months per minor version, so this will go stale again.
-  # Before every apply, check
+  # An allow-list (not a deny-list) on purpose: a deny-list of stale versions
+  # just goes stale itself and silently lets the *next* expired version
+  # through unnoticed (this happened already: 1.32 -> 1.33, both now past
+  # standard support). An allow-list fails shut on every version except the
+  # ones confirmed current, forcing a conscious re-check at apply time.
+  #
+  # Confirmed in EKS standard support as of 2026-12-16. Before every apply,
+  # re-verify against
   # https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions-standard.html
-  # and bump both this default and the validation list below -- extended
+  # and replace this list with whatever is actually current then -- extended
   # support bills the control plane at roughly 6x the standard hourly rate.
-  description = "Kubernetes version for the EKS control plane. Must be a version still in EKS standard support -- verify against AWS docs before apply, do not trust this default blindly."
+  description = "Kubernetes version for the EKS control plane. Must be one of the versions in the validation allow-list below, which must be kept current by hand."
   type        = string
-  default     = "1.33"
+  default     = "1.36"
 
   validation {
-    # Confirmed past end-of-standard-support as of 2026-12-16 (reviewer-verified for 1.32).
-    condition     = !contains(["1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32"], var.cluster_version)
-    error_message = "cluster_version is past EKS standard support (extended-support pricing applies to the control plane). Pick the current standard-support version from AWS docs and add the version you're replacing to this validation list."
+    condition     = contains(["1.35", "1.36", "1.37"], var.cluster_version)
+    error_message = "cluster_version must be one of the versions confirmed in EKS standard support (extended-support pricing applies to the control plane otherwise). Re-check AWS docs and update this allow-list to the currently-supported versions."
   }
 }
 
