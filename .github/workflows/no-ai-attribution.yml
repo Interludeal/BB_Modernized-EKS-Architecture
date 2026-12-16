@@ -1,0 +1,33 @@
+name: No AI Attribution
+
+# Repo was recreated once to scrub an AI co-author from Contributors; block that attribution in PRs.
+# No paths filter on purpose: every PR must report this check so it can be required.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  no-ai-attribution:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject AI co-author trailers in commits and PR body
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          pattern='co-authored-by:.{0,40}claude|generated with.{0,20}claude[ -]?code|noreply@anthropic\.com'
+          fail=0
+          # author/committer emails too: Contributors is keyed on them, not on trailers
+          if hits=$(git log --format='%h %an <%ae> %cn <%ce>%n%B' "$BASE_SHA..$HEAD_SHA" | grep -Ei "$pattern"); then
+            echo "::error::AI attribution found in commits:"; echo "$hits"; fail=1
+          fi
+          if hits=$(printf '%s\n' "$PR_BODY" | grep -Ei "$pattern"); then
+            echo "::error::AI attribution found in PR body:"; echo "$hits"; fail=1
+          fi
+          exit $fail
