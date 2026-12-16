@@ -1,0 +1,13 @@
+{
+  "name": "bb-sqs-postgres-consumer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SQS consumer Lambda that writes queue events to the EC2 PostgreSQL instance",
+  "main": "src/handler.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}
