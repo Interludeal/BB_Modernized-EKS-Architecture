@@ -24,6 +24,9 @@ data "aws_iam_policy_document" "github_ecr_assume" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
+    # This repo was created after 2026-07-15, so GitHub forces the immutable sub format
+    # (repo:OWNER@OWNER_ID/REPO@REPO_ID:...) with no opt-out. A name-only
+    # "repo:Interludeal/BB_Modernized-EKS-Architecture:*" never matches and AssumeRole is denied.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"

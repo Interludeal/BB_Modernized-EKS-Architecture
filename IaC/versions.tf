@@ -12,6 +12,13 @@ terraform {
     }
   }
 
-  # Remote backend (S3 + DynamoDB lock) is intentionally not configured yet:
-  # target AWS account is not decided. Configure before first real apply.
+  # Bucket and lock table are created by IaC/bootstrap (local state). Apply that first,
+  # then `terraform init -migrate-state` here. Backend blocks cannot use variables.
+  backend "s3" {
+    bucket         = "bb-tfstate-027457927660"
+    key            = "iac/terraform.tfstate"
+    region         = "ap-southeast-2"
+    dynamodb_table = "bb-terraform-locks"
+    encrypt        = true
+  }
 }
