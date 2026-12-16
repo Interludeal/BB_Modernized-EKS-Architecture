@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: petclinic-frontend
+  labels:
+    app: petclinic-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: petclinic-frontend
+  template:
+    metadata:
+      labels:
+        app: petclinic-frontend
+    spec:
+      containers:
+        - name: petclinic-frontend
+          # TODO(account-link): replace with the pushed ECR image URI + commit SHA tag.
+          image: "<ECR_REGISTRY>/bb-app-frontend:latest"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: petclinic-frontend
+  labels:
+    app: petclinic-frontend
+spec:
+  selector:
+    app: petclinic-frontend
+  ports:
+    - port: 8080
+      targetPort: 8080

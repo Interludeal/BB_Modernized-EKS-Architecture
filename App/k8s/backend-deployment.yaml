@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: petclinic-backend
+  labels:
+    app: petclinic-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: petclinic-backend
+  template:
+    metadata:
+      labels:
+        app: petclinic-backend
+    spec:
+      containers:
+        - name: petclinic-backend
+          # TODO(account-link): replace with the pushed ECR image URI + commit SHA tag.
+          image: "<ECR_REGISTRY>/bb-app-backend:latest"
+          ports:
+            - containerPort: 9966
+          envFrom:
+            - configMapRef:
+                name: petclinic-backend-config
+            - secretRef:
+                name: petclinic-backend-db-credentials
+          readinessProbe:
+            httpGet:
+              path: /petclinic/actuator/health
+              port: 9966
+            initialDelaySeconds: 20
+          livenessProbe:
+            httpGet:
+              path: /petclinic/actuator/health
+              port: 9966
+            initialDelaySeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: petclinic-backend
+  labels:
+    app: petclinic-backend
+spec:
+  selector:
+    app: petclinic-backend
+  ports:
+    - port: 9966
+      targetPort: 9966

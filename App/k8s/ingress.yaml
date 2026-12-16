@@ -1,0 +1,28 @@
+# No domain is provisioned yet. TODO(account-link): set `spec.rules[0].host` once a domain/ALB
+# is available, or keep it host-less to match on any Host header via the default ALB DNS name.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: petclinic
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /petclinic
+            pathType: Prefix
+            backend:
+              service:
+                name: petclinic-backend
+                port:
+                  number: 9966
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: petclinic-frontend
+                port:
+                  number: 8080

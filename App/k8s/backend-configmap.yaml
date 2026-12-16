@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: petclinic-backend-config
+  labels:
+    app: petclinic-backend
+data:
+  SPRING_PROFILES_ACTIVE: postgres
+  # TODO(account-link): replace with the real EC2/RDS PostgreSQL endpoint once IaC publishes it.
+  POSTGRES_URL: jdbc:postgresql://<postgres-host>:5432/petclinic
