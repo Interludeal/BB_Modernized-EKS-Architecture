@@ -116,6 +116,12 @@ variable "eso_service_account" {
   default     = "external-secrets"
 }
 
+variable "eso_secret_names" {
+  description = "Secrets Manager secret names External Secrets Operator may read (must match remoteRef.key in App/k8s)"
+  type        = list(string)
+  default     = ["bb/app/postgres"]
+}
+
 variable "github_repository" {
   # Immutable form OWNER@OWNER_ID/REPO@REPO_ID (see github-oidc.tf for why the IDs are required).
   # Verify with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub

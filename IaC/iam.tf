@@ -130,25 +130,17 @@ resource "aws_iam_role" "eso" {
   assume_role_policy = data.aws_iam_policy_document.eso_assume.json
 }
 
-# Minimal read-only access scoped to this project's secrets/parameters.
-# No Secrets Manager/SSM *resources* are created here (out of scope) -
-# this just lets ESO read them once the owner creates them later.
+data "aws_caller_identity" "current" {}
+
+# Read-only, scoped to exactly the secrets listed in var.eso_secret_names (no wildcard names
+# or accounts). "-??????" matches the random suffix Secrets Manager appends to every secret ARN.
 data "aws_iam_policy_document" "eso_permissions" {
   statement {
     actions = [
       "secretsmanager:GetSecretValue",
       "secretsmanager:DescribeSecret",
     ]
-    resources = ["arn:aws:secretsmanager:${var.aws_region}:*:secret:${var.project_name}/*"]
-  }
-
-  statement {
-    actions = [
-      "ssm:GetParameter",
-      "ssm:GetParameters",
-      "ssm:GetParametersByPath",
-    ]
-    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/${var.project_name}/*"]
+    resources = [for n in var.eso_secret_names : "arn:aws:secretsmanager:${var.aws_region}:${data.aws_caller_identity.current.account_id}:secret:${n}-??????"]
   }
 }
 
