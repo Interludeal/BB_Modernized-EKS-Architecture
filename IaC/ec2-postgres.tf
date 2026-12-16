@@ -8,6 +8,16 @@ data "aws_ami" "al2023" {
   }
 }
 
+resource "aws_kms_key" "postgres" {
+  description         = "CMK for the ${local.name} Postgres EC2 root volume"
+  enable_key_rotation = true
+}
+
+resource "aws_kms_alias" "postgres" {
+  name          = "alias/${local.name}-postgres-ebs"
+  target_key_id = aws_kms_key.postgres.key_id
+}
+
 resource "aws_security_group" "postgres" {
   name        = "${local.name}-postgres-sg"
   description = "Postgres EC2 host: 5432 from inside the VPC, optional SSH from allow-listed CIDRs"
@@ -81,8 +91,15 @@ resource "aws_instance" "postgres" {
   root_block_device {
     volume_type = "gp3"
     volume_size = var.postgres_volume_size_gb
+    encrypted   = true
+    kms_key_id  = aws_kms_key.postgres.arn
   }
 
+  # DB authentication (setting the postgres role password) is out of scope
+  # for this PR -- it needs a secret source (Secrets Manager/SSM) which is
+  # explicitly excluded from phase 1. pg_hba.conf allows scram-sha-256 auth
+  # from the VPC CIDR, but no role has a password yet, so nothing can log in
+  # until a follow-up sets one (e.g. via SSM session + `ALTER ROLE ... PASSWORD`).
   user_data = <<-EOF
     #!/bin/bash
     dnf install -y postgresql15-server

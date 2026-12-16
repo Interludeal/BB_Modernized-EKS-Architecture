@@ -29,9 +29,21 @@ variable "cluster_name" {
 }
 
 variable "cluster_version" {
-  description = "Kubernetes version for the EKS control plane. Re-check this is still in EKS standard support before apply -- extended support bills the control plane at a much higher hourly rate."
+  # 1.33 is a placeholder, not a confirmed-good value: EKS standard-support
+  # windows are ~14 months per minor version, so this will go stale again.
+  # Before every apply, check
+  # https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions-standard.html
+  # and bump both this default and the validation list below -- extended
+  # support bills the control plane at roughly 6x the standard hourly rate.
+  description = "Kubernetes version for the EKS control plane. Must be a version still in EKS standard support -- verify against AWS docs before apply, do not trust this default blindly."
   type        = string
-  default     = "1.32"
+  default     = "1.33"
+
+  validation {
+    # Confirmed past end-of-standard-support as of 2026-12-16 (reviewer-verified for 1.32).
+    condition     = !contains(["1.21", "1.22", "1.23", "1.24", "1.25", "1.26", "1.27", "1.28", "1.29", "1.30", "1.31", "1.32"], var.cluster_version)
+    error_message = "cluster_version is past EKS standard support (extended-support pricing applies to the control plane). Pick the current standard-support version from AWS docs and add the version you're replacing to this validation list."
+  }
 }
 
 variable "node_instance_type" {
