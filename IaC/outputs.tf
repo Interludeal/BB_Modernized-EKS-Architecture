@@ -55,3 +55,8 @@ output "github_ecr_push_role_arn" {
   description = "Register with: gh variable set AWS_ECR_ROLE_ARN --body <this value>"
   value       = aws_iam_role.github_ecr_push.arn
 }
+
+output "waf_web_acl_arn" {
+  description = "Set as the alb.ingress.kubernetes.io/wafv2-acl-arn Ingress annotation"
+  value       = aws_wafv2_web_acl.alb.arn
+}
