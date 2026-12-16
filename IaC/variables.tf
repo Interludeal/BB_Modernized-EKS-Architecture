@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region to deploy into"
   type        = string
-  default     = "ap-northeast-2"
+  default     = "ap-southeast-2"
 }
 
 variable "project_name" {
@@ -114,4 +114,10 @@ variable "eso_service_account" {
   description = "Kubernetes service account name used by External Secrets Operator"
   type        = string
   default     = "external-secrets"
+}
+
+variable "github_repository" {
+  description = "owner/repo allowed to assume the GitHub Actions ECR push role via OIDC"
+  type        = string
+  default     = "Interludeal/BB_Modernized-EKS-Architecture"
 }

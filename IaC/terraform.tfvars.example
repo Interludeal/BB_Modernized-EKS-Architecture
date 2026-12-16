@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars and adjust. terraform.tfvars is gitignored.
 
-aws_region   = "ap-northeast-2"
+aws_region   = "ap-southeast-2"
 project_name = "bb"
 
 # No SSH access by default. Add your IP/32 here only if you need shell access.
