@@ -52,11 +52,19 @@ output "postgres_ssm_connect_command" {
 }
 
 output "github_ecr_push_role_arn" {
-  description = "Register with: gh variable set AWS_ECR_ROLE_ARN --body <this value>"
+  description = "Repo variable AWS_ECR_ROLE_ARN"
   value       = aws_iam_role.github_ecr_push.arn
 }
 
 output "waf_web_acl_arn" {
-  description = "Set as the alb.ingress.kubernetes.io/wafv2-acl-arn Ingress annotation"
+  description = "Passed to the ALB controller as IngressClassParams wafv2AclArn by IaC/platform"
   value       = aws_wafv2_web_acl.alb.arn
+}
+
+output "eks_cluster_ca" {
+  value = aws_eks_cluster.main.certificate_authority[0].data
+}
+
+output "postgres_security_group_id" {
+  value = aws_security_group.postgres.id
 }

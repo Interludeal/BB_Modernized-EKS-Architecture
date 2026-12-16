@@ -59,13 +59,13 @@ variable "node_instance_type" {
 variable "node_desired_size" {
   description = "Desired number of worker nodes"
   type        = number
-  default     = 1
+  default     = 2
 }
 
 variable "node_min_size" {
   description = "Minimum number of worker nodes"
   type        = number
-  default     = 1
+  default     = 2
 }
 
 variable "node_max_size" {
@@ -128,4 +128,10 @@ variable "github_repository" {
   description = "Repo allowed to assume the GitHub Actions ECR push role via OIDC, as OWNER@OWNER_ID/REPO@REPO_ID"
   type        = string
   default     = "Interludeal@102371470/BB_Modernized-EKS-Architecture@1498949337"
+}
+
+variable "admin_user_name" {
+  description = "IAM user that gets cluster-admin kubectl access"
+  type        = string
+  default     = "BB"
 }

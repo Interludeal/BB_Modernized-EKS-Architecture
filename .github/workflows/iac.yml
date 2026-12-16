@@ -1,0 +1,103 @@
+name: IaC
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "IaC/**"
+      - "!IaC/bootstrap/**" # applied locally only
+      - ".github/workflows/iac.yml"
+  pull_request:
+    paths:
+      - "IaC/**"
+      - ".github/workflows/iac.yml"
+  workflow_dispatch:
+
+# One terraform run on main at a time; never cancel a running apply.
+concurrency:
+  group: iac-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive IaC
+      - run: |
+          for d in IaC IaC/platform IaC/bootstrap; do
+            terraform -chdir="$d" init -backend=false -input=false
+            terraform -chdir="$d" validate
+          done
+
+  # Infra only: the platform stack can't be planned until the cluster exists, so its plan is shown by the apply job.
+  # No tfplan file is saved or uploaded: it would contain the DB password.
+  plan:
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Plan infra
+        working-directory: IaC
+        run: |
+          set -o pipefail
+          terraform init -input=false
+          terraform plan -input=false -no-color | tee "$RUNNER_TEMP/plan.txt"
+          {
+            echo '### infra plan'
+            echo '```'
+            grep -E '^  # .* (will be|must be)|^Plan:|^No changes' "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+      - name: Apply infra
+        working-directory: IaC
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -no-color -auto-approve
+      - name: Apply platform
+        working-directory: IaC/platform
+        run: |
+          terraform init -input=false
+          terraform apply -input=false -no-color -auto-approve

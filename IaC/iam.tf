@@ -64,7 +64,7 @@ resource "aws_iam_openid_connect_provider" "eks" {
   thumbprint_list = [data.tls_certificate.eks_oidc.certificates[0].sha1_fingerprint]
 }
 
-# --- IRSA role: AWS Load Balancer Controller (role only, controller install is out of scope) ---
+# --- IRSA role: AWS Load Balancer Controller (installed by IaC/platform) ---
 
 data "aws_iam_policy_document" "alb_controller_assume" {
   statement {
@@ -93,8 +93,8 @@ resource "aws_iam_role" "alb_controller" {
 
 resource "aws_iam_policy" "alb_controller" {
   name = "${local.name}-alb-controller-policy"
-  # Upstream policy pinned to aws-load-balancer-controller v2.13.0:
-  # https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.13.0/docs/install/iam_policy.json
+  # Upstream policy pinned to aws-load-balancer-controller v3.8.0 (chart version in IaC/platform):
+  # https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v3.8.0/docs/install/iam_policy.json
   policy = file("${path.module}/policies/alb_controller_policy.json")
 }
 
@@ -103,7 +103,7 @@ resource "aws_iam_role_policy_attachment" "alb_controller" {
   policy_arn = aws_iam_policy.alb_controller.arn
 }
 
-# --- IRSA role: External Secrets Operator (role only, operator install is out of scope) ---
+# --- IRSA role: External Secrets Operator (installed by IaC/platform) ---
 
 data "aws_iam_policy_document" "eso_assume" {
   statement {

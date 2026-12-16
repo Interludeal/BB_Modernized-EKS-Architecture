@@ -1,15 +1,8 @@
 # --- GitHub Actions OIDC: lets this repo's CI push to ECR without long-lived keys ---
 
-# AWS validates GitHub's OIDC tokens against its own trusted CA list, so the thumbprint
-# is not actually checked; the provider still requires a value.
-data "tls_certificate" "github" {
+# The OIDC provider is created by IaC/bootstrap.
+data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
-}
-
-resource "aws_iam_openid_connect_provider" "github" {
-  url             = "https://token.actions.githubusercontent.com"
-  client_id_list  = ["sts.amazonaws.com"]
-  thumbprint_list = [data.tls_certificate.github.certificates[0].sha1_fingerprint]
 }
 
 data "aws_iam_policy_document" "github_ecr_assume" {
@@ -17,20 +10,18 @@ data "aws_iam_policy_document" "github_ecr_assume" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = [data.aws_iam_openid_connect_provider.github.arn]
     }
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # This repo was created after 2026-07-15, so GitHub forces the immutable sub format
-    # (repo:OWNER@OWNER_ID/REPO@REPO_ID:...) with no opt-out. A name-only
-    # "repo:Interludeal/BB_Modernized-EKS-Architecture:*" never matches and AssumeRole is denied.
+    # Immutable sub format (repo:OWNER@OWNER_ID/REPO@REPO_ID:...), main branch only.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:*"]
+      values   = ["repo:${var.github_repository}:ref:refs/heads/main"]
     }
   }
 }
@@ -55,6 +46,11 @@ data "aws_iam_policy_document" "github_ecr_push" {
       "ecr:PutImage",
     ]
     resources = [aws_ecr_repository.frontend.arn, aws_ecr_repository.backend.arn]
+  }
+  # Deploy check: build a kubeconfig. In-cluster rights are read-only (see the access entry in eks.tf).
+  statement {
+    actions   = ["eks:DescribeCluster"]
+    resources = [aws_eks_cluster.main.arn]
   }
 }
 
