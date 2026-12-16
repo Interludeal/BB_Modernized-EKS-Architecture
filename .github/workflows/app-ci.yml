@@ -104,11 +104,13 @@ jobs:
         working-directory: App/frontend
         run: docker build -t "$ECR_REPOSITORY_FRONTEND:${{ github.sha }}" .
 
+      # PRs only verify the docker build; pushing per PR would let the ECR keep-10 lifecycle rule
+      # expire images the cluster still runs. Push happens on main pushes (and manual runs) only.
       # TODO(account-link): set the repo variable AWS_ECR_ROLE_ARN (OIDC role, no long-lived
       # keys) once the AWS account is linked. These steps are real but self-gate on that
       # variable being empty, so they stay inert until then and need no further code change.
       - name: Configure AWS credentials
-        if: vars.AWS_ECR_ROLE_ARN != ''
+        if: vars.AWS_ECR_ROLE_ARN != '' && github.event_name != 'pull_request'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ECR_ROLE_ARN }}
@@ -116,11 +118,11 @@ jobs:
 
       - name: Login to ECR
         id: ecr-login
-        if: vars.AWS_ECR_ROLE_ARN != ''
+        if: vars.AWS_ECR_ROLE_ARN != '' && github.event_name != 'pull_request'
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Push images
-        if: vars.AWS_ECR_ROLE_ARN != ''
+        if: vars.AWS_ECR_ROLE_ARN != '' && github.event_name != 'pull_request'
         run: |
           docker tag "$ECR_REPOSITORY_BACKEND:${{ github.sha }}" "${{ steps.ecr-login.outputs.registry }}/$ECR_REPOSITORY_BACKEND:${{ github.sha }}"
           docker tag "$ECR_REPOSITORY_FRONTEND:${{ github.sha }}" "${{ steps.ecr-login.outputs.registry }}/$ECR_REPOSITORY_FRONTEND:${{ github.sha }}"
