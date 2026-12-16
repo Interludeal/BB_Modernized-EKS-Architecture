@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region to deploy into"
   type        = string
-  default     = "ap-northeast-2"
+  default     = "ap-southeast-2"
 }
 
 variable "project_name" {
@@ -114,4 +114,12 @@ variable "eso_service_account" {
   description = "Kubernetes service account name used by External Secrets Operator"
   type        = string
   default     = "external-secrets"
+}
+
+variable "github_repository" {
+  # Immutable form OWNER@OWNER_ID/REPO@REPO_ID (see github-oidc.tf for why the IDs are required).
+  # Verify with: gh api repos/<owner>/<repo>/actions/oidc/customization/sub
+  description = "Repo allowed to assume the GitHub Actions ECR push role via OIDC, as OWNER@OWNER_ID/REPO@REPO_ID"
+  type        = string
+  default     = "Interludeal@102371470/BB_Modernized-EKS-Architecture@1497506040"
 }

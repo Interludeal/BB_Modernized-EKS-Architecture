@@ -50,3 +50,8 @@ output "postgres_ssm_connect_command" {
   description = "Run after apply to open a shell on the Postgres host (no SSH key needed)"
   value       = "aws ssm start-session --target ${aws_instance.postgres.id} --region ${var.aws_region}"
 }
+
+output "github_ecr_push_role_arn" {
+  description = "Register with: gh variable set AWS_ECR_ROLE_ARN --body <this value>"
+  value       = aws_iam_role.github_ecr_push.arn
+}

@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region for the SQS queue and Lambda function"
   type        = string
-  default     = "ap-northeast-2"
+  default     = "ap-southeast-2"
 }
 
 variable "project_name" {
