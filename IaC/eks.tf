@@ -3,6 +3,12 @@ resource "aws_eks_cluster" "main" {
   role_arn = aws_iam_role.eks_cluster.arn
   version  = var.cluster_version
 
+  # Default is EXTENDED: once standard support ends the control plane bills ~6x. STANDARD
+  # instead auto-upgrades the cluster at end of standard support.
+  upgrade_policy {
+    support_type = "STANDARD"
+  }
+
   vpc_config {
     subnet_ids              = aws_subnet.public[*].id
     endpoint_public_access  = true

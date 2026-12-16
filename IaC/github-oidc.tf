@@ -48,6 +48,7 @@ data "aws_iam_policy_document" "github_ecr_push" {
   statement {
     actions = [
       "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage", # docker push HEADs the manifest; 403 without this
       "ecr:InitiateLayerUpload",
       "ecr:UploadLayerPart",
       "ecr:CompleteLayerUpload",
