@@ -13,7 +13,7 @@ resources:
 images:
 - name: bb-backend
   newName: 027457927660.dkr.ecr.ap-southeast-2.amazonaws.com/bb-backend
-  newTag: c729ec07422d481ce39b48d2abe861932e5b0e90-49819828920-1
+  newTag: 26ecf810f1248846dc44b309faccd56d14d3b663-50005436980-1
 - name: bb-frontend
   newName: 027457927660.dkr.ecr.ap-southeast-2.amazonaws.com/bb-frontend
-  newTag: c729ec07422d481ce39b48d2abe861932e5b0e90-49819828920-1
+  newTag: 26ecf810f1248846dc44b309faccd56d14d3b663-50005436980-1
