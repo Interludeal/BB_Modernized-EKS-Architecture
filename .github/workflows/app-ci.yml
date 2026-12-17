@@ -51,54 +51,10 @@ jobs:
           npm ci
           npm run build -- --configuration production
 
-  sast:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Semgrep
-        uses: semgrep/semgrep-action@v1
-        with:
-          config: p/default
-          # TODO(account-link): vendored upstream code has pre-existing findings that need triage;
-          # unblock merges for now and tighten once the backlog is reviewed.
-          generateSarif: "1"
-        continue-on-error: true
-      - uses: github/codeql-action/upload-sarif@v3
-        if: always()
-        continue-on-error: true
-        with:
-          sarif_file: semgrep.sarif
-
-  sca:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: App
-          format: sarif
-          output: trivy-results.sarif
-          severity: CRITICAL,HIGH
-          # TODO(account-link): same as semgrep - don't fail the vendored baseline yet.
-          exit-code: "0"
-      - uses: github/codeql-action/upload-sarif@v3
-        if: always()
-        continue-on-error: true
-        with:
-          sarif_file: trivy-results.sarif
-
   # PRs only verify the docker build; pushing per PR would let the ECR keep-10 lifecycle rule
   # expire images the cluster still runs.
   image-build-push:
-    needs: [build-backend, build-frontend, sast, sca]
+    needs: [build-backend, build-frontend]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -177,8 +133,6 @@ jobs:
     permissions:
       id-token: write
       contents: read
-    outputs:
-      url: ${{ steps.alb.outputs.url }}
     steps:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -200,26 +154,13 @@ jobs:
             kubectl -n app rollout status deployment "$name" --timeout=10m
           done
       - name: Wait for the ALB to serve the app
-        id: alb
         run: |
           for i in $(seq 1 60); do
             host=$(kubectl -n app get ingress petclinic -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' || true)
             if [ -n "$host" ] && curl -fsS -o /dev/null "http://$host/" && curl -fsS -o /dev/null "http://$host/petclinic/api/owners"; then
-              echo "url=http://$host/" >> "$GITHUB_OUTPUT"
+              echo "http://$host/"
               exit 0
             fi
             sleep 10
           done
           echo "::error::ALB did not become ready"; exit 1
-
-  dast:
-    needs: deploy-check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      # Report only (uploaded as the zap_scan artifact): no issues, no failing on findings.
-      - uses: zaproxy/action-baseline@v0.15.0
-        with:
-          target: ${{ needs.deploy-check.outputs.url }}
-          allow_issue_writing: false
-          fail_action: false

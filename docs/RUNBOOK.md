@@ -113,7 +113,6 @@ curl.exe -s "http://$alb/petclinic/api/visits"
 - **App 변경**: `main`에 push하면 끝입니다. kubectl은 필요 없습니다. 태그는 `<sha>-<run_id>-<attempt>`라 재실행해도 겹치지 않습니다.
 - **CI가 main에 태그 커밋을 만듭니다.** 다음 push 전에 `git pull --rebase`를 하세요.
 - **IaC 변경**: PR에서는 fmt/validate만 돕니다. `main`에 들어가면 plan → 승인 → apply. `IaC/bootstrap` 변경은 로컬에서 apply합니다.
-- **DAST**: App CI의 ZAP baseline 리포트는 실행 화면의 `zap_scan` 아티팩트입니다(실패 처리·이슈 생성 없음).
 - **Argo CD 화면**(외부 비공개): `kubectl -n argocd port-forward svc/argocd-server 8080:443`, 계정 `admin`, 비밀번호는 `argocd-initial-admin-secret` 시크릿.
 - **DB 호스트 접속**: `terraform -chdir=IaC output postgres_ssm_connect_command` (SSH 키 없음).
 
@@ -269,6 +268,5 @@ bootstrap을 남기면 아래는 **남아 있는 것이 정상**입니다: S3 �
 - DB는 EC2 한 대이고 백업이 없습니다. destroy하면 데이터가 사라집니다.
 - SQS는 최소 한 번 전달이라 드물게 방문 기록이 중복될 수 있습니다.
 - backend는 파드 1개입니다(초기 데이터 적재가 동시 실행에 안전하지 않음).
-- Semgrep과 Trivy는 결과를 올리기만 하고 빌드를 막지 않습니다.
 - `dynamodb_table` backend 옵션은 deprecated 경고가 나옵니다(동작은 함).
 - `cluster_version` 허용 목록(`IaC/variables.tf`)은 손으로 갱신해야 합니다.
