@@ -20,7 +20,7 @@ $env:AWS_PROFILE="BB"; $env:AWS_REGION="ap-southeast-2"
 | serverless | `Serverless/terraform` | `serverless.yml` (테스트·패키징 → 승인 → apply) | S3 `serverless/terraform.tfstate` |
 | app | `App/` | `app-ci.yml` → ECR → 태그 커밋 → Argo CD | Git (`App/k8s`) |
 
-- bootstrap: state 버킷, 락 테이블, GitHub OIDC provider, `bb-github-tf-plan`(읽기 전용, main 브랜치만), `bb-github-tf-apply`(관리자, `production` environment만).
+- bootstrap: state 버킷, GitHub OIDC provider, `bb-github-tf-plan`(읽기 전용, main 브랜치만), `bb-github-tf-apply`(관리자, `production` environment만).
 - platform: AWS Load Balancer Controller → External Secrets Operator → Argo CD → Application `petclinic`.
 - DB 비밀번호는 Terraform이 만들어 Secrets Manager `bb/app/postgres`에 둡니다. state에도 들어가므로 tfstate/tfplan은 커밋하거나 아티팩트로 올리지 마세요.
 
@@ -38,9 +38,9 @@ terraform -chdir=IaC/bootstrap init
 terraform -chdir=IaC/bootstrap apply
 ```
 
-apply 후 `IaC/bootstrap/terraform.tfstate`(gitignore됨)를 안전한 곳에 백업하세요. 잃어버리면 destroy 전에 `terraform import`로 버킷, 락 테이블, OIDC provider, 두 CI 역할과 그 정책을 다시 가져와야 합니다.
+apply 후 `IaC/bootstrap/terraform.tfstate`(gitignore됨)를 안전한 곳에 백업하세요. 잃어버리면 destroy 전에 `terraform import`로 버킷, OIDC provider, 두 CI 역할과 그 정책을 다시 가져와야 합니다.
 
-`11 to add`가 기대값입니다. 오래된 로컬 `terraform.tfstate`가 남아 있어도 refresh에서 빠지고 전부 생성으로 나옵니다. 버킷을 지운 직후라 `BucketAlreadyExists` / `OperationAborted`가 나면 기다렸다가 다시 apply하세요.
+`10 to add`가 기대값입니다. 오래된 로컬 `terraform.tfstate`가 남아 있어도 refresh에서 빠지고 전부 생성으로 나옵니다. 버킷을 지운 직후라 `BucketAlreadyExists` / `OperationAborted`가 나면 기다렸다가 다시 apply하세요.
 
 ### 2-2. infra + platform
 
@@ -205,7 +205,7 @@ B=bb-tfstate-027457927660
 aws s3api delete-objects --bucket $B --delete "$(aws s3api list-object-versions --bucket $B --output json --query '{Objects: [Versions, DeleteMarkers][][].{Key: Key, VersionId: VersionId}}')"
 ```
 
-2. `IaC/bootstrap/main.tf`의 `prevent_destroy = true` 두 곳을 로컬에서만 `false`로 바꾸고:
+2. `IaC/bootstrap/main.tf`의 `prevent_destroy = true` 한 곳을 로컬에서만 `false`로 바꾸고:
 
 ```powershell
 terraform -chdir=IaC/bootstrap destroy
@@ -245,7 +245,7 @@ KMS 키는 `PendingDeletion`이면 정상입니다(과금 없음). `Enabled`인 
 foreach ($k in (aws kms list-keys --query "Keys[].KeyId" --output text) -split "\s+") { aws kms describe-key --key-id $k --query "KeyMetadata.[KeyId,KeyManager,KeyState]" --output text | Select-String CUSTOMER }
 ```
 
-bootstrap을 남기면 아래는 **남아 있는 것이 정상**입니다: S3 버킷 `bb-tfstate-027457927660`, DynamoDB `bb-terraform-locks`, GitHub OIDC provider, 역할 `bb-github-tf-plan` / `bb-github-tf-apply`. 비용은 사실상 0입니다.
+bootstrap을 남기면 아래는 **남아 있는 것이 정상**입니다: S3 버킷 `bb-tfstate-027457927660`, GitHub OIDC provider, 역할 `bb-github-tf-plan` / `bb-github-tf-apply`. 비용은 사실상 0입니다.
 
 ## 5. 비용 (켜둔 상태, 대략)
 
@@ -268,5 +268,4 @@ bootstrap을 남기면 아래는 **남아 있는 것이 정상**입니다: S3 �
 - DB는 EC2 한 대이고 백업이 없습니다. destroy하면 데이터가 사라집니다.
 - SQS는 최소 한 번 전달이라 드물게 방문 기록이 중복될 수 있습니다.
 - backend는 파드 1개입니다(초기 데이터 적재가 동시 실행에 안전하지 않음).
-- `dynamodb_table` backend 옵션은 deprecated 경고가 나옵니다(동작은 함).
 - `cluster_version` 허용 목록(`IaC/variables.tf`)은 손으로 갱신해야 합니다.

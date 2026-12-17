@@ -2,7 +2,7 @@
 # Order: AWS Load Balancer Controller -> External Secrets Operator -> Argo CD -> Argo CD Application.
 
 terraform {
-  required_version = ">= 1.6.0"
+  required_version = ">= 1.11.0"
 
   required_providers {
     aws = {
@@ -16,11 +16,11 @@ terraform {
   }
 
   backend "s3" {
-    bucket         = "bb-tfstate-027457927660"
-    key            = "platform/terraform.tfstate"
-    region         = "ap-southeast-2"
-    dynamodb_table = "bb-terraform-locks"
-    encrypt        = true
+    bucket       = "bb-tfstate-027457927660"
+    key          = "platform/terraform.tfstate"
+    region       = "ap-southeast-2"
+    use_lockfile = true
+    encrypt      = true
   }
 }
 
